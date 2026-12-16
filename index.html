@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern Market — Spot the Difference</title>
+<meta name="description" content="A spot-the-difference game set in an Indonesian night market. Five seeded levels, fair differences, hints, timer and score. No downloads, works offline.">
+<style>
+:root{--bg:#17102b;--panel:#241845;--ink:#fff7e6;--muted:#cfc3ec;--gold:#ffc94d;--teal:#37d6c2;--rose:#ff6b8a;--line:#4a3577}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1000px 500px at 50% -10%,#3a2568,var(--bg));color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh}
+header{max-width:1100px;margin:0 auto;padding:18px 16px 4px;text-align:center}
+h1{margin:0;font-size:clamp(26px,4.5vw,42px);letter-spacing:.02em}
+h1 .gold{color:var(--gold)}
+.sub{color:var(--muted);margin:6px 0 0;font-size:15px}
+.bar{max-width:1100px;margin:14px auto 0;padding:0 16px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
+.pill{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:14px;min-width:96px;text-align:center}
+.pill b{color:var(--gold)}
+button{background:#33215e;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-size:14px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--gold)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--gold);color:#2a1a00;border-color:var(--gold);font-weight:700}
+button:focus-visible,.scene:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.boards{max-width:1100px;margin:14px auto;padding:0 16px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+figure{margin:0}
+figcaption{text-align:center;color:var(--muted);font-size:13px;margin-top:6px;letter-spacing:.08em;text-transform:uppercase}
+.scene{width:100%;height:auto;display:block;border-radius:14px;border:2px solid var(--line);cursor:crosshair;background:#1d1238;touch-action:manipulation}
+.msg{max-width:1100px;margin:0 auto;padding:2px 16px 8px;text-align:center;min-height:26px;font-size:16px}
+.msg .good{color:var(--teal)} .msg .bad{color:var(--rose)}
+footer{max-width:760px;margin:0 auto;padding:6px 16px 30px;color:var(--muted);font-size:13.5px;line-height:1.55;text-align:center}
+@media(max-width:720px){.boards{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+body.contrast{--bg:#000;--panel:#111;--line:#888;--muted:#eee}
+</style>
+</head>
+<body>
+<header>
+<h1>🏮 Lantern Market <span class="gold">Spot the Difference</span></h1>
+<p class="sub">Two stalls at the night market look identical — they aren't. Tap a difference on <b>either</b> picture. Every difference changes shape, size or presence too, never colour alone.</p>
+</header>
+<div class="bar" role="status" aria-label="Game status">
+<span class="pill">Level <b id="level">1/5</b></span>
+<span class="pill">Found <b id="found">0/5</b></span>
+<span class="pill">Time <b id="time">0:00</b></span>
+<span class="pill">Score <b id="score">0</b></span>
+<span class="pill">Best <b id="best">—</b></span>
+<button id="hint" type="button">💡 Hint (3)</button>
+<button id="restart" type="button">↻ Restart level</button>
+<button id="daily" type="button">📅 Daily market</button>
+<button id="contrast" type="button" aria-pressed="false">◐ Contrast</button>
+<button id="sound" type="button" aria-pressed="true">🔊 Sound</button>
+</div>
+<p class="msg" id="msg" aria-live="polite"></p>
+<main class="boards">
+<figure><svg class="scene" id="left" viewBox="0 0 400 300" tabindex="0" role="img" aria-label="Original market scene. Use mouse, touch, or arrow keys plus Enter to mark a difference."></svg><figcaption>Original</figcaption></figure>
+<figure><svg class="scene" id="right" viewBox="0 0 400 300" tabindex="0" role="img" aria-label="Changed market scene. Use mouse, touch, or arrow keys plus Enter to mark a difference."></svg><figcaption>Changed</figcaption></figure>
+</main>
+<footer>Five levels, 5→9 differences. A correct tap scores 100 plus a speed bonus; a wrong tap costs 15 points and 3 seconds — no lives, no game over. Hints pulse the quadrant, never the exact spot, and cost 40 points. Keyboard: focus a picture, move the ring with arrow keys, press Enter. Best score is kept on this device only.</footer>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const LEVELS=[5,6,7,8,9];
+const PALETTE=["#ffc94d","#ff6b8a","#37d6c2","#ff9f43","#a78bfa","#7ee081","#5eb1ff","#ff5d5d"];
+function rng(seed){let s=seed>>>0||1;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+function esc(s){return String(s)}
+// Object catalogue: each draws itself at (x,y) with size r and colour c.
+// Kinds are deliberately shape-distinct so a mutation is never colour-only.
+const KINDS={
+ lantern:(x,y,r,c,f)=>`<g transform="translate(${x} ${y}) scale(${f?-1:1} 1)"><line x1="0" y1="${-r*1.7}" x2="0" y2="${-r}" stroke="#8a6d3b" stroke-width="2"/><ellipse rx="${r}" ry="${r*1.15}" fill="${c}"/><path d="M${-r} 0 Q0 ${r*.45} ${r} 0 M${-r} 0 Q0 ${-r*.45} ${r} 0" stroke="#0003" fill="none"/><rect x="${-r*.4}" y="${-r*1.25}" width="${r*.8}" height="${r*.28}" fill="#7a4a21"/><path d="M0 ${r*1.15} l${-r*.3} ${r*.7} M0 ${r*1.15} l0 ${r*.8} M0 ${r*1.15} l${r*.3} ${r*.7}" stroke="${c}" stroke-width="2"/></g>`,
+ jar:(x,y,r,c,f)=>`<g transform="translate(${x} ${y})"><path d="M${-r*.7} ${-r} h${r*1.4} l${r*.25} ${r*.5} v${r*1.2} q0 ${r*.5} ${-r*.5} ${r*.5} h${-r*.9} q${-r*.5} 0 ${-r*.5} ${-r*.5} v${-r*1.2} z" fill="${c}"/><rect x="${-r*.55}" y="${-r*1.3}" width="${r*1.1}" height="${r*.35}" rx="3" fill="#7a4a21"/><circle cx="${f?r*.3:-r*.3}" cy="${r*.2}" r="${r*.22}" fill="#fff8"/></g>`,
+ fruit:(x,y,r,c,f)=>`<g transform="translate(${x} ${y})"><circle r="${r}" fill="${c}"/><path d="M0 ${-r} q${r*.2} ${-r*.6} ${r*.7} ${-r*.7}" stroke="#4a7c3a" stroke-width="3" fill="none"/><ellipse cx="${r*.55}" cy="${-r*1.25}" rx="${r*.5}" ry="${r*.24}" fill="#5da24a" transform="rotate(${f?25:-25} ${r*.55} ${-r*1.25})"/><circle cx="${-r*.35}" cy="${-r*.3}" r="${r*.2}" fill="#fff7"/></g>`,
+ kite:(x,y,r,c,f)=>`<g transform="translate(${x} ${y}) scale(${f?-1:1} 1)"><path d="M0 ${-r*1.3} L${r} 0 L0 ${r*1.3} L${-r} 0 Z" fill="${c}"/><path d="M0 ${-r*1.3} V${r*1.3} M${-r} 0 H${r}" stroke="#0003"/><path d="M0 ${r*1.3} q${r*.8} ${r*.8} 0 ${r*1.6}" stroke="#fff9" fill="none" stroke-dasharray="3 3"/></g>`,
+ drum:(x,y,r,c,f)=>`<g transform="translate(${x} ${y})"><path d="M${-r} ${-r*.6} h${r*2} l${-r*.25} ${r*1.5} h${-r*1.5} z" fill="${c}"/><ellipse cx="0" cy="${-r*.6}" rx="${r}" ry="${r*.3}" fill="#f3e2c2"/><path d="M${-r} ${-r*.6} L0 ${r*.5} L${r} ${-r*.6}" stroke="#0004" fill="none"/><line x1="${f?r*.9:-r*.9}" y1="${-r*1.5}" x2="${f?r*.2:-r*.2}" y2="${-r*.7}" stroke="#c98d4b" stroke-width="3" stroke-linecap="round"/></g>`,
+ basket:(x,y,r,c,f)=>`<g transform="translate(${x} ${y})"><path d="M${-r*1.1} ${-r*.3} h${r*2.2} l${-r*.35} ${r*1.3} h${-r*1.5} z" fill="${c}"/><path d="M${-r*.95} ${r*.25} h${r*1.9} M${-r*.8} ${r*.65} h${r*1.6}" stroke="#0003"/><path d="M${-r*.8} ${-r*.3} q${r*.8} ${-r*1.1} ${r*1.6} 0" stroke="#a9743a" stroke-width="3" fill="none"/><circle cx="${f?r*.45:-r*.45}" cy="${-r*.45}" r="${r*.34}" fill="#ff8a5c"/></g>`,
+ fan:(x,y,r,c,f)=>`<g transform="translate(${x} ${y}) rotate(${f?18:-18})"><path d="M0 ${r} L${-r} ${-r*.7} A${r*1.25} ${r*1.25} 0 0 1 ${r} ${-r*.7} Z" fill="${c}"/><path d="M0 ${r} L${-r*.55} ${-r*.95} M0 ${r} V${-r*1.15} M0 ${r} L${r*.55} ${-r*.95}" stroke="#0003"/></g>`,
+ pot:(x,y,r,c,f)=>`<g transform="translate(${x} ${y})"><path d="M${-r*.8} ${-r*.7} h${r*1.6} q${r*.45} ${r*.9} 0 ${r*1.5} q${-r*.3} ${r*.45} ${-r*.8} ${r*.45} q${-r*.5} 0 ${-r*.8} ${-r*.45} q${-r*.45} ${-r*.6} 0 ${-r*1.5} z" fill="${c}"/><rect x="${-r*.9}" y="${-r*.95}" width="${r*1.8}" height="${r*.3}" rx="3" fill="#5b3a1e"/><path d="M${-r*.5} ${r*.1} q${r*.5} ${f?-r*.5:r*.5} ${r} 0" stroke="#fff8" fill="none" stroke-width="2.5"/></g>`
+};
+const KIND_NAMES=Object.keys(KINDS);
+// Fixed market backdrop: sky, string lights, two stall roofs, counter.
+// Drawn identically on both boards; only catalogue objects can differ.
+function backdrop(seed){
+ const r=rng(seed^0x9e3779b9);let s="";
+ s+=`<rect width="400" height="300" fill="#241845"/><rect y="218" width="400" height="82" fill="#3a2560"/>`;
+ for(let i=0;i<46;i++)s+=`<circle cx="${(r()*400).toFixed(1)}" cy="${(r()*120).toFixed(1)}" r="${(r()*1.4+.6).toFixed(1)}" fill="#fff" opacity="${(.35+r()*.6).toFixed(2)}"/>`;
+ s+=`<circle cx="356" cy="38" r="17" fill="#ffe9b0"/><circle cx="349" cy="33" r="15" fill="#241845"/>`;
+ for(const [x0,x1] of [[8,196],[204,392]]){
+  s+=`<path d="M${x0} 96 L${(x0+x1)/2} 58 L${x1} 96 L${x1-10} 108 L${x0+10} 108 Z" fill="#8c2f4b"/>`;
+  for(let i=0;i<7;i++){const x=x0+14+i*((x1-x0-28)/6);s+=`<path d="M${x} 104 l9 13 l9 -13 z" fill="${i%2?"#ffc94d":"#ff6b8a"}"/>`}
+  s+=`<rect x="${x0+8}" y="108" width="7" height="118" fill="#6b4423"/><rect x="${x1-15}" y="108" width="7" height="118" fill="#6b4423"/>`;
+  s+=`<rect x="${x0+4}" y="224" width="${x1-x0-8}" height="12" rx="3" fill="#7a4a21"/><rect x="${x0+12}" y="236" width="${x1-x0-24}" height="46" fill="#5b3a1e"/>`;
+ }
+ s+=`<path d="M0 26 Q200 66 400 20" stroke="#8a6d3b" fill="none"/>`;
+ for(let i=0;i<11;i++){const t=i/10,x=400*t,y=26+40*2*t*(1-t)-6*t;s+=`<circle cx="${x.toFixed(1)}" cy="${(y+7).toFixed(1)}" r="4" fill="${PALETTE[i%PALETTE.length]}" opacity=".9"/>`}
+ return s;
+}
+// Shelf slots: two stalls x three shelves. Slots keep objects separated,
+// inside the stalls, and clear of the roofs and counter front.
+function slots(){
+ const out=[];
+ for(const cx of [102,298])for(const y of [140,178,214])for(const dx of [-62,-21,21,62])out.push({x:cx+dx,y});
+ return out;
+}
+let level=0,seed=(Date.now()%1000000000),cur=null,found=new Set(),score=0,hints=3,started=0,penalty=0,timer=null,playing=false,soundOn=true,cursor={x:200,y:160,side:"none"};
+const bestKey="lantern-market-best";
+function fmt(s){return Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0")}
+function elapsed(){return playing?(Date.now()-started)/1000+penalty:penalty}
+function draw(){
+ const right=changed(cur.objs,cur.diffs);
+ const render=(objs,side)=>{
+  let s=backdrop(cur.seed);
+  objs.forEach(o=>{if(!o.gone)s+=KINDS[o.kind](o.x,o.y,o.r,o.c,o.f)});
+  cur.diffs.forEach((d,i)=>{
+   if(found.has(i))s+=`<circle cx="${d.x}" cy="${d.y}" r="24" fill="none" stroke="#37d6c2" stroke-width="3.5"/><circle cx="${d.x}" cy="${d.y}" r="24" fill="none" stroke="#fff" stroke-width="1" stroke-dasharray="4 5"/>`;
+  });
+  if(cursor.side===side)s+=`<circle id="cursor-${side}" cx="${cursor.x}" cy="${cursor.y}" r="16" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="5 4" opacity=".85"/>`;
+  return s;
+ };
+ $("left").innerHTML=render(cur.objs,"left");
+ $("right").innerHTML=render(right,"right");
+ $("level").textContent=(level+1)+"/5";
+ $("found").textContent=found.size+"/"+cur.diffs.length;
+ $("score").textContent=score;
+ $("best").textContent=localStorage.getItem(bestKey)||"—";
+ $("hint").textContent="💡 Hint ("+hints+")";
+ $("hint").disabled=hints<=0||!playing;
+}
+function say(html){$("msg").innerHTML=html}
+function beep(ok){
+ if(!soundOn)return;
+ try{const ctx=beep.ctx||(beep.ctx=new(window.AudioContext||window.webkitAudioContext)());
+ const o=ctx.createOscillator(),g=ctx.createGain();o.connect(g);g.connect(ctx.destination);
+ o.frequency.value=ok?880:220;g.gain.setValueAtTime(.12,ctx.currentTime);
+ g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.18);o.start();o.stop(ctx.currentTime+.2);}catch(e){}
+}
+function startLevel(lv,keepScore){
+ level=lv;cur=makeLevel(lv,seed);found=new Set();penalty=0;started=Date.now();playing=true;
+ if(!keepScore){score=0;hints=3}
+ clearInterval(timer);timer=setInterval(()=>{$("time").textContent=fmt(elapsed())},250);
+ $("time").textContent="0:00";draw();
+ say("Level "+(lv+1)+": find <b>"+cur.diffs.length+"</b> differences.");
+}
+function finishLevel(){
+ playing=false;clearInterval(timer);
+ const t=elapsed(),bonus=Math.max(0,300-Math.floor(t)*2);score+=bonus;
+ if(level<4){draw();say(`<span class="good">Level clear!</span> Time ${fmt(t)}, speed bonus +${bonus}. Next level…`);
+  setTimeout(()=>startLevel(level+1,true),1600);}
+ else{
+  const prev=+(localStorage.getItem(bestKey)||0);
+  if(score>prev)localStorage.setItem(bestKey,score);
+  draw();
+  say(`<span class="good">🏆 Market master!</span> Final score <b>${score}</b>${score>prev?" — new best!":""}. <button type="button" id="again" class="primary">Play again</button> <button type="button" id="share">Copy result</button>`);
+  $("again").onclick=()=>{seed=Date.now()%1000000000;startLevel(0,false)};
+  $("share").onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText("🏮 Lantern Market Spot the Difference — I scored "+score+" across 5 levels!");say("Result copied — paste it anywhere to challenge a friend.")};
+ }
+}
+function tap(x,y){
+ if(!playing)return;
+ let hit=-1,best=30;
+ cur.diffs.forEach((d,i)=>{if(found.has(i))return;const dist=Math.hypot(d.x-x,d.y-y);if(dist<best){best=dist;hit=i}});
+ if(hit>=0){
+  found.add(hit);score+=100;beep(true);draw();
+  const left=cur.diffs.length-found.size;
+  say(left?`<span class="good">✓ Found!</span> ${left} to go.`:"");
+  if(!left)finishLevel();
+ }else{
+  score=Math.max(0,score-15);penalty+=3;beep(false);draw();
+  say(`<span class="bad">✗ Not there.</span> −15 points, +3 seconds.`);
+ }
+}
+function boardPoint(evt,svg){
+ const r=svg.getBoundingClientRect();
+ return {x:(evt.clientX-r.left)/r.width*400,y:(evt.clientY-r.top)/r.height*300};
+}
+for(const side of ["left","right"]){
+ const svg=$(side);
+ svg.addEventListener("pointerdown",e=>{const p=boardPoint(e,svg);cursor={...p,side};tap(p.x,p.y)});
+ svg.addEventListener("focus",()=>{cursor.side=side;draw()});
+ svg.addEventListener("keydown",e=>{
+  const step=e.shiftKey?24:10;let used=true;
+  if(e.key==="ArrowLeft")cursor.x=Math.max(8,cursor.x-step);
+  else if(e.key==="ArrowRight")cursor.x=Math.min(392,cursor.x+step);
+  else if(e.key==="ArrowUp")cursor.y=Math.max(8,cursor.y-step);
+  else if(e.key==="ArrowDown")cursor.y=Math.min(292,cursor.y+step);
+  else if(e.key==="Enter"||e.key===" ")tap(cursor.x,cursor.y);
+  else used=false;
+  if(used){e.preventDefault();cursor.side=side;draw()}
+ });
+}
+$("hint").onclick=()=>{
+ if(hints<=0||!playing)return;
+ const rest=cur.diffs.map((d,i)=>i).filter(i=>!found.has(i));
+ if(!rest.length)return;
+ hints--;score=Math.max(0,score-40);
+ const d=cur.diffs[rest[0]],qx=d.x<200?0:200,qy=d.y<150?0:150;
+ draw();
+ for(const side of ["left","right"]){
+  const rect=document.createElementNS("http://www.w3.org/2000/svg","rect");
+  rect.setAttribute("x",qx+4);rect.setAttribute("y",qy+4);
+  rect.setAttribute("width",192);rect.setAttribute("height",142);
+  rect.setAttribute("fill","#ffc94d");rect.setAttribute("opacity",".28");
+  rect.setAttribute("rx","12");$(side).appendChild(rect);
+  setTimeout(draw,1100);
+ }
+ say("💡 One difference is in the glowing quadrant. −40 points.");
+};
+$("restart").onclick=()=>startLevel(level,true);
+$("daily").onclick=()=>{
+ const d=new Date();seed=d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
+ startLevel(0,false);say("📅 Today's market — same five levels for everyone, all day.");
+};
+$("contrast").onclick=e=>{
+ const on=document.body.classList.toggle("contrast");
+ e.currentTarget.setAttribute("aria-pressed",on);
+};
+$("sound").onclick=e=>{
+ soundOn=!soundOn;e.currentTarget.textContent=soundOn?"🔊 Sound":"🔇 Muted";
+ e.currentTarget.setAttribute("aria-pressed",soundOn);
+};
+startLevel(0,false);
+function makeLevel(level,seed){
+ const r=rng(seed+level*7919),pool=slots().slice();
+ for(let i=pool.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}
+ const count=16+level*2,objs=[];
+ for(let i=0;i<count;i++){
+  const s=pool[i];
+  objs.push({x:s.x+(r()*8-4),y:s.y-12,r:11+r()*4,kind:KIND_NAMES[Math.floor(r()*KIND_NAMES.length)],c:PALETTE[Math.floor(r()*PALETTE.length)],f:r()<.5});
+ }
+ // Choose differences with mutual separation so rings never overlap.
+ const want=LEVELS[level],order=objs.map((_,i)=>i);
+ for(let i=order.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+ const diffs=[];
+ for(const idx of order){
+  if(diffs.length>=want)break;
+  const o=objs[idx];
+  if(diffs.some(d=>Math.hypot(d.x-o.x,d.y-o.y)<64))continue;
+  diffs.push({idx,x:o.x,y:o.y,type:diffs.length%5});
+ }
+ // Fallback if separation starved the level (should not happen with 24 slots).
+ for(const idx of order){if(diffs.length>=want)break;if(!diffs.some(d=>d.idx===idx))diffs.push({idx,x:objs[idx].x,y:objs[idx].y,type:diffs.length%5})}
+ return {objs,diffs,seed};
+}
+function changed(objs,diffs){
+ const out=objs.map(o=>({...o}));
+ for(const d of diffs){
+  const o=out[d.idx];
+  if(d.type===0)o.gone=true;                                   // removed
+  else if(d.type===1){o.r*=1.55;o.c=PALETTE[(PALETTE.indexOf(o.c)+3)%PALETTE.length]} // bigger + new colour
+  else if(d.type===2){o.kind=KIND_NAMES[(KIND_NAMES.indexOf(o.kind)+3)%KIND_NAMES.length]} // different object
+  else if(d.type===3){o.f=!o.f;o.r*=.72}                       // flipped + smaller
+  else{o.y-=17;o.c=PALETTE[(PALETTE.indexOf(o.c)+5)%PALETTE.length]} // moved up + new colour
+  d.x=o.x;d.y=o.y;
+ }
+ return out;
+}
+</script>
+</body>
+</html>
