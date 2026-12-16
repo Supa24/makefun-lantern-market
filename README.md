@@ -8,7 +8,9 @@ Entry for the make.fun bounty **Make the best spot the difference game**
 (`best-spot-the-difference-game-20261216-0400`).
 
 Two stalls at an Indonesian night market look identical — they aren't.
-Open `index.html` in any browser (works offline, no build step, no assets)
+Open `game/index.html` in any browser (works offline, no build step, no assets).
+`main.ts` is the make.fun hand-in program: it copies `game/` and
+`screenshots/` to the output directory and writes `dossier.json`.
 and tap a difference on **either** picture.
 
 ## How it plays
